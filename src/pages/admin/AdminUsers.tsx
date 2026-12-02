@@ -92,7 +92,8 @@ const AdminUsers: React.FC = () => {
           </button>
         </div>
       )
-    },
+    }
+
   ];
 
   return (

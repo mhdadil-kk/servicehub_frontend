@@ -11,9 +11,24 @@ export interface ProvidersResponse {
   limit: number;
 }
 
+export interface BrowseProvidersParams {
+  search?: string;
+  serviceId?: string;
+  latitude?: number;
+  longitude?: number;
+  radius?: number;
+  minRating?: number;
+  sortBy?: string;
+  sortOrder?: string;
+  limit?: number;
+  page?: number;
+}
+
 export const serviceApi = {
   getActiveServices: () => 
     axiosInstance.get<unknown, ApiResponse<IService[]>>(API_ROUTES.SERVICES.LIST),
-  browseProviders: (params: { search?: string; serviceId?: string; latitude?: number; longitude?: number; radius?: number; sortBy?: string; sortOrder?: string; limit?: number; page?: number }) =>
+  browseProviders: (params: BrowseProvidersParams) =>
     axiosInstance.get<unknown, ApiResponse<ProvidersResponse>>(API_ROUTES.PROVIDERS.LIST, { params }),
+  getProviderById: (id: string) =>
+    axiosInstance.get<unknown, ApiResponse<Provider>>(API_ROUTES.PROVIDERS.BY_ID(id)),
 };

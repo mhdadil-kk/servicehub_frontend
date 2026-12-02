@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { validateFile, FILE_LIMITS, validateBankField, validateHourlyRate } from '../../utils/validation';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useServices } from '../../hooks/useServices';
 import { useProviderProfile } from '../../hooks/useProviderProfile';
 import toast from 'react-hot-toast';
@@ -411,9 +411,9 @@ const selectedServiceName =
              Draft - Setup in Progress
           </div>
           <div className="flex items-center gap-6">
-             <a href="#" className="flex items-center gap-1.5 text-xs font-black text-slate-400 hover:text-slate-900 transition-colors">
+             <Link to="/help" className="flex items-center gap-1.5 text-xs font-black text-slate-400 hover:text-slate-900 transition-colors">
                 <HelpCircle size={16} /> Help
-             </a>
+             </Link>
              <div className="w-10 h-10 rounded-full bg-slate-100 border-2 border-white shadow-sm overflow-hidden cursor-pointer">
                 <img src="https://api.dicebear.com/7.x/initials/svg?seed=Provider" alt="" />
              </div>
@@ -714,7 +714,7 @@ const selectedServiceName =
                       <input type="checkbox" className="w-5 h-5 rounded border-slate-300 text-blue-600 mt-1 cursor-pointer" />
                       <p className="text-xs font-semibold text-slate-500 leading-relaxed">
                         <span className="font-black text-slate-900 block mb-1">I authorize ServiceHub to conduct a background check</span>
-                        By checking this box, you agree to our <a href="#" className="text-blue-600 hover:underline">Provider Terms</a> and authorize us to verify your criminal record and professional standing.
+                        By checking this box, you agree to our <Link to="/terms" target="_blank" rel="noreferrer" className="text-blue-600 hover:underline">Provider Terms</Link> and authorize us to verify your criminal record and professional standing.
                       </p>
                     </div>
                   </div>
@@ -795,7 +795,7 @@ const selectedServiceName =
                 </div>
               </div>
               <p className="text-center text-xs font-medium text-slate-400">
-                Need help? <a href="#" className="text-blue-600 hover:underline">Contact our support team</a> or visit our <a href="#" className="text-blue-600 hover:underline">Provider Help Center</a>.
+                Need help? <Link to="/contact" target="_blank" rel="noreferrer" className="text-blue-600 hover:underline">Contact our support team</Link> or visit our <Link to="/help" target="_blank" rel="noreferrer" className="text-blue-600 hover:underline">Provider Help Center</Link>.
               </p>
             </div>
           )}

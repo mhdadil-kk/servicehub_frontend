@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { Button } from "../../components/Common";
 import { useAuth } from "../../hooks/useAuth";
-import { useLocation, Navigate } from "react-router-dom";
+import { Link, useLocation, Navigate } from "react-router-dom";
 import { Mail, ShieldCheck } from "lucide-react";
 import logo from "../../assets/logo.png";
 
@@ -10,7 +10,9 @@ const VerifyOtp: React.FC = () => {
   const [timer, setTimer] = useState(60); 
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
   const location = useLocation();
-  const email = location.state?.email || "alex@example.com"; 
+  const state = location.state as { email?: string; redirectTo?: string | null } | null;
+  const email = state?.email;
+  const redirectTo = state?.redirectTo;
   const { verifyOtp, loading, error } = useAuth();
 
   useEffect(() => {
@@ -54,12 +56,11 @@ const VerifyOtp: React.FC = () => {
     }
     setValidationError("");
     if (email) {
-      await verifyOtp(email, otpCode);
+      await verifyOtp(email, otpCode, redirectTo);
     }
   };
 
-  const shouldRedirect = !location.state?.email && typeof window !== 'undefined' && window.location.hostname !== 'localhost';
-  if (shouldRedirect) return <Navigate to="/register" />;
+  if (!email) return <Navigate to="/register" replace />;
 
   return (
     <div className="min-h-screen bg-[#F9FAFB] flex flex-col items-center justify-center p-6 font-sans">
@@ -130,8 +131,12 @@ const VerifyOtp: React.FC = () => {
       </div>
 
       {/* FOOTER */}
-      <div className="mt-12 text-[10px] font-bold text-slate-400 uppercase tracking-widest">
-         © 2024 ServiceHub Inc. All rights reserved. • Terms • Privacy
+      <div className="mt-12 flex gap-3 text-[10px] font-bold text-slate-400 uppercase tracking-widest">
+         <span>© {new Date().getFullYear()} ServiceHub Inc. All rights reserved.</span>
+         <span>•</span>
+         <Link to="/terms" className="hover:text-slate-600 transition-colors">Terms</Link>
+         <span>•</span>
+         <Link to="/privacy" className="hover:text-slate-600 transition-colors">Privacy</Link>
       </div>
     </div>
   );

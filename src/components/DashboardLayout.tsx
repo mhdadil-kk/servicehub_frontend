@@ -67,7 +67,14 @@ const DashboardLayout: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
   const getHeaderTitle = () => {
     if (location.pathname === "/user" || location.pathname === "/user/dashboard") return "Dashboard";
-    if (location.pathname === "/user/browse") return "Browse Services";
+    if (
+      location.pathname === "/user/browse" ||
+      location.pathname.startsWith("/browse") ||
+      location.pathname.startsWith("/categories")
+    ) {
+      return "Browse Services";
+    }
+    if (location.pathname.startsWith("/providers/")) return "Provider Details";
     if (location.pathname === "/user/bookings") return "My Bookings";
     if (location.pathname === "/user/addresses") return "Address Book";
     if (location.pathname === "/user/messages") return "Messages";
@@ -189,6 +196,13 @@ const DashboardLayout: React.FC<{ children: React.ReactNode }> = ({ children }) 
               <input 
                 type="text" 
                 placeholder="Search services..." 
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    const term = (e.currentTarget.value || "").trim();
+                    const base = user?.role === "user" ? "/user/browse" : "/browse";
+                    navigate(term ? `${base}?search=${encodeURIComponent(term)}` : base);
+                  }
+                }}
                 className="bg-slate-50 border-none rounded-xl pl-10 pr-4 py-2 text-sm font-semibold focus:ring-2 focus:ring-blue-600/10 focus:bg-white transition-all w-64"
               />
             </div>

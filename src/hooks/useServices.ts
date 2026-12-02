@@ -43,6 +43,16 @@ export const useServices = () => {
     }
   }, []);
 
+  const fetchProviderById = useCallback(async (id: string) => {
+    try {
+      setLoading(true);
+      const res = await serviceApi.getProviderById(id);
+      return res.data;
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
   return {
     services,
     providers,
@@ -52,5 +62,6 @@ export const useServices = () => {
     loadingProviders,
     fetchActiveServices,
     browseProviders,
+    fetchProviderById,
   };
 };

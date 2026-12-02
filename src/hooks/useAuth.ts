@@ -3,6 +3,7 @@ import { authService } from "../api/auth.service";
 import { useAuthStore } from "../store/useAuthStore";
 import { useNavigate } from "react-router-dom";
 import type { ApiResponse, AuthResponse, SignupData, ResetPasswordData } from "../types/api.types";
+import { getSafePostAuthPath } from "../utils/authRedirect";
 
 export const useAuth = () => {
   const [loading, setLoading] = useState(false);
@@ -10,23 +11,21 @@ export const useAuth = () => {
   const { setUser, setTokens, logout: clearStore } = useAuthStore();
   const navigate = useNavigate();
 
-  const handleAuthSuccess = (response: ApiResponse<AuthResponse>) => {
+  const handleAuthSuccess = (response: ApiResponse<AuthResponse>, redirectTo?: string | null) => {
     if (response.data) {
       setUser(response.data.user);
       setTokens(response.data.accessToken, response.data.refreshToken);
-      const role = response.data.user.role;
-      if (role === "admin") navigate("/admin");
-      else if (role === "provider") navigate("/provider/dashboard");
-      else navigate("/user/dashboard");
+      const target = getSafePostAuthPath(redirectTo, response.data.user.role);
+      navigate(target, { replace: true });
     }
   };
 
-  const login = async (email: string, password: string) => {
+  const login = async (email: string, password: string, redirectTo?: string | null) => {
     setLoading(true);
     setError(null);
     try {
       const response = await authService.login(email, password);
-      handleAuthSuccess(response);
+      handleAuthSuccess(response, redirectTo);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -34,12 +33,12 @@ export const useAuth = () => {
     }
   };
 
-  const signup = async (userData: SignupData) => {
+  const signup = async (userData: SignupData, redirectTo?: string | null) => {
     setLoading(true);
     setError(null);
     try {
       await authService.signup(userData);
-      navigate("/verify-otp", { state: { email: userData.email } });
+      navigate("/verify-otp", { state: { email: userData.email, redirectTo } });
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -47,12 +46,12 @@ export const useAuth = () => {
     }
   };
 
-  const verifyOtp = async (email: string, otp: string) => {
+  const verifyOtp = async (email: string, otp: string, redirectTo?: string | null) => {
     setLoading(true);
     setError(null);
     try {
       const response = await authService.verifyOtp(email, otp);
-      handleAuthSuccess(response);
+      handleAuthSuccess(response, redirectTo);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -96,12 +95,12 @@ export const useAuth = () => {
     }
   };
 
-  const googleLogin = async (token: string, role?: string) => {
+  const googleLogin = async (token: string, role?: string, redirectTo?: string | null) => {
     setLoading(true);
     setError(null);
     try {
       const response = await authService.googleLogin(token, role);
-      handleAuthSuccess(response);
+      handleAuthSuccess(response, redirectTo);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {

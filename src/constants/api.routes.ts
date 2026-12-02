@@ -61,6 +61,7 @@ export const API_ROUTES = {
   },
   PROVIDERS: {
     LIST: "/providers",
+    BY_ID: (id: string) => `/providers/${id}`,
   },
   SERVICES: {
     LIST: "/services",

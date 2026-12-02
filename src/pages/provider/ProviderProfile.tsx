@@ -13,6 +13,7 @@ import type { ProviderDocumentEntry } from "../../types/domain.types";
 import {
   isPopulatedUser,
   isPopulatedService,
+  getId,
 } from "../../types/domain.types";
 import { API_ORIGIN } from "../../constants/api";
 
@@ -65,7 +66,7 @@ const ProviderProfile: React.FC = () => {
         setAddress(prof.address || "");
         setServiceRadius(prof.serviceRadius || 25);
 
-        const svcId = isPopulatedService(prof.serviceId) ? prof.serviceId._id : prof.serviceId || "";
+        const svcId = getId(prof.serviceId as unknown as string | { _id: string });
 
         setSelectedServiceId(svcId);
         setHourlyRate(prof.hourlyRate || 0);
@@ -189,9 +190,10 @@ const ProviderProfile: React.FC = () => {
         serviceRadius
       }, true);
 
-      if (selectedServiceId) {
+      const serviceIdStr = getId(selectedServiceId as unknown as string | { _id: string }) || (typeof selectedServiceId === "string" ? selectedServiceId : "");
+      if (serviceIdStr) {
         await updateServiceDetails({
-          serviceId: selectedServiceId,
+          serviceId: serviceIdStr,
           hourlyRate
         }, true);
       }

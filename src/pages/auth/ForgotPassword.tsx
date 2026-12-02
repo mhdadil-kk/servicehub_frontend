@@ -128,8 +128,10 @@ const ForgotPassword: React.FC = () => {
       </div>
 
       {/* FOOTER */}
-      <div className="mt-12 text-[10px] font-bold text-slate-400 uppercase tracking-widest">
-        © 2024 ServiceHub Inc. All rights reserved. • Support
+      <div className="mt-12 flex gap-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">
+        <span>© {new Date().getFullYear()} ServiceHub Inc. All rights reserved.</span>
+        <span>•</span>
+        <Link to="/contact" className="hover:text-slate-600 transition-colors">Support</Link>
       </div>
     </div>
   );

@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { Input, Button } from "../../components/Common";
 import { useAuth } from "../../hooks/useAuth";
-import { Link } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { useGoogleLogin } from "@react-oauth/google";
 import { User, Mail, Phone, Lock, ArrowRight } from "lucide-react";
 import toast from "react-hot-toast";
@@ -14,6 +14,7 @@ import {
   validateConfirmPassword,
   getPasswordStrength,
 } from "../../utils/validation";
+import { buildAuthRedirectUrl, isSafeInternalPath } from "../../utils/authRedirect";
 
 interface FormErrors {
   name?: string;
@@ -47,13 +48,20 @@ const PasswordStrengthBar: React.FC<{ password: string }> = ({ password }) => {
 };
 
 const Signup: React.FC = () => {
+  const [searchParams] = useSearchParams();
+  const location = useLocation();
+  const state = location.state as { from?: string; message?: string } | null;
+  const rawRedirect = searchParams.get("redirect") || state?.from;
+  const redirectTo = isSafeInternalPath(rawRedirect) ? rawRedirect : null;
+  const initialRole = searchParams.get("role") === "provider" ? "provider" : "user";
+
   const [formData, setFormData] = useState({
     name: "",
     email: "",
     phone: "",
     password: "",
     confirmPassword: "",
-    role: "user" as "user" | "provider",
+    role: initialRole as "user" | "provider",
   });
   const [errors, setErrors] = useState<FormErrors>({});
   const [touched, setTouched] = useState<Record<string, boolean>>({});
@@ -61,7 +69,7 @@ const Signup: React.FC = () => {
   const { signup, googleLogin, loading, error } = useAuth();
 
   const handleGoogleSignup = useGoogleLogin({
-    onSuccess: (response) => googleLogin(response.access_token, formData.role),
+    onSuccess: (response) => googleLogin(response.access_token, formData.role, redirectTo),
     onError: () => toast.error("Google Sign-Up failed. Please try again."),
   });
 
@@ -117,16 +125,16 @@ const Signup: React.FC = () => {
       return;
     }
 
-    await signup(formData);
+    await signup(formData, redirectTo);
   };
 
   return (
     <div className="min-h-screen bg-[#F9FAFB] flex flex-col items-center justify-center p-6 font-sans">
       {/* LOGO AREA */}
       <div className="flex flex-col items-center mb-8 gap-3">
-        <div className="w-full h-16 flex items-center justify-center">
+        <Link to="/" className="w-full h-16 flex items-center justify-center">
           <img src={logo} alt="ServiceHub" className="h-full object-contain" />
-        </div>
+        </Link>
         <p className="text-slate-500 text-sm mt-1 font-medium italic">
           Join our community as a customer or service professional.
         </p>
@@ -301,7 +309,8 @@ const Signup: React.FC = () => {
           <p className="text-center text-xs font-semibold text-slate-500 pt-2">
             Already have an account?{" "}
             <Link
-              to="/login"
+              to={buildAuthRedirectUrl("/login", redirectTo)}
+              state={redirectTo ? { from: redirectTo, message: state?.message } : undefined}
               className="text-blue-600 hover:text-blue-700 hover:underline font-bold ml-1 transition-all"
             >
               Log in
@@ -311,7 +320,7 @@ const Signup: React.FC = () => {
       </div>
 
       <div className="mt-8 text-[11px] font-bold text-slate-400">
-        © 2024 ServiceHub Inc. All rights reserved.
+        © {new Date().getFullYear()} ServiceHub Inc. All rights reserved.
       </div>
     </div>
   );

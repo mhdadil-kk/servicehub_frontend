@@ -93,8 +93,8 @@ export function validateRequired(value: string, label: string): string | null {
 
 export function validateHourlyRate(value: string | number): string | null {
   const num = Number(value);
-  if (!value && value !== 0) return "Hourly rate is required.";
-  if (isNaN(num) || num <= 0) return "Hourly rate must be a positive number.";
+  if (value === "" || value === null || value === undefined) return "Hourly rate is required.";
+  if (isNaN(num) || num < 1) return "Hourly rate must be at least 1.";
   if (num > 10000) return "Hourly rate seems too high. Please double-check.";
   return null;
 }

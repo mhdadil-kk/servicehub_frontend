@@ -1,26 +1,39 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import {
-  MapPin, Star, Check, Phone, Mail, Award, ArrowLeft, ShieldCheck, Briefcase, MessageCircle, Loader2, Heart, Flag
+  MapPin,
+  Star,
+  ArrowLeft,
+  ShieldCheck,
+  MessageCircle,
+  Loader2,
+  Heart,
+  Flag,
+  AlertCircle,
 } from "lucide-react";
-import { useNavigate } from "react-router-dom";
-import type { Provider } from "../../types/provider.types";
-import { getSimulated } from "../../types/provider.types";
+import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import type { Provider, Review } from "../../types/provider.types";
+import { calculateDistanceKm } from "../../types/provider.types";
 import { useChat } from "../../hooks/useChat";
 import { useProviderProfile } from "../../hooks/useProviderProfile";
-import type { Review } from "../../types/provider.types";
+import { useServices } from "../../hooks/useServices";
+import { useAuthStore } from "../../store/useAuthStore";
 import ReportModal from "../../components/shared/ReportModal";
+import BookingModal from "../../components/user/BookingModal";
 import { getErrorMessage } from "../../utils/errors";
+import { buildAuthRedirectUrl } from "../../utils/authRedirect";
+import toast from "react-hot-toast";
 
 interface ProviderProfileDetailProps {
-  provider: Provider;
-  userCoords: [number, number] | null;
-  onBack: () => void;
-  onBook: () => void;
+  provider?: Provider;
+  userCoords?: [number, number] | null;
+  onBack?: () => void;
+  onBook?: () => void;
+  embedded?: boolean;
 }
 
 const Stars: React.FC<{ count: number; size?: number }> = ({ count, size = 14 }) => (
   <span className="flex gap-0.5">
-    {[1, 2, 3, 4, 5].map(i => (
+    {[1, 2, 3, 4, 5].map((i) => (
       <Star
         key={i}
         size={size}
@@ -31,37 +44,110 @@ const Stars: React.FC<{ count: number; size?: number }> = ({ count, size = 14 })
 );
 
 const ProviderProfileDetail: React.FC<ProviderProfileDetailProps> = ({
-  provider,
-  userCoords,
+  provider: propProvider,
+  userCoords: propUserCoords = null,
   onBack,
   onBook,
+  embedded = false,
 }) => {
+  const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const sim = getSimulated(provider, userCoords);
+  const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const { isAuthenticated, user } = useAuthStore();
+  const { fetchProviderById } = useServices();
   const { loadReviews } = useProviderProfile();
   const { getOrCreateDirectConversation } = useChat();
+
+  const routeState = location.state as { from?: string; userCoords?: [number, number] | null } | null;
+  const userCoords = propUserCoords ?? routeState?.userCoords ?? null;
+  const providerId = propProvider?._id || id || "";
+
+  const [provider, setProvider] = useState<Provider | null>(propProvider || null);
+  const [providerLoading, setProviderLoading] = useState<boolean>(!propProvider);
+  const [providerError, setProviderError] = useState<string | null>(null);
 
   const [isChatLoading, setIsChatLoading] = useState(false);
   const [reviews, setReviews] = useState<Review[]>([]);
   const [reviewsLoading, setReviewsLoading] = useState(true);
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
+  const [isBookingModalOpen, setIsBookingModalOpen] = useState(false);
+
+  const loadProviderData = useCallback(async () => {
+    if (propProvider) {
+      setProvider(propProvider);
+      setProviderLoading(false);
+      return;
+    }
+    if (!providerId) {
+      setProviderError("Provider ID is missing.");
+      setProviderLoading(false);
+      return;
+    }
+
+    setProviderLoading(true);
+    setProviderError(null);
+    try {
+      const data = await fetchProviderById(providerId);
+      setProvider(data);
+    } catch (err: unknown) {
+      setProviderError(getErrorMessage(err, "Unable to load provider details."));
+    } finally {
+      setProviderLoading(false);
+    }
+  }, [propProvider, providerId, fetchProviderById]);
 
   useEffect(() => {
-    const fetchReviews = async () => {
-      try {
-        const data = await loadReviews(provider._id);
-        setReviews(data?.reviews || []);
-      } catch (error) {
-        console.error("Failed to load reviews", error);
-      } finally {
-        setReviewsLoading(false);
-      }
-    };
-    fetchReviews();
-  }, [provider._id, loadReviews]);
+    loadProviderData();
+  }, [loadProviderData]);
 
-  const handleChat = async () => {
-    if (isChatLoading) return;  
+  useEffect(() => {
+    if (!providerId) return;
+    let active = true;
+    setReviewsLoading(true);
+    loadReviews(providerId)
+      .then((data) => {
+        if (active) setReviews(data?.reviews || []);
+      })
+      .catch((err) => {
+        console.error("Failed to load reviews", err);
+      })
+      .finally(() => {
+        if (active) setReviewsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [providerId, loadReviews]);
+
+  const redirectToLogin = useCallback(
+    (action?: "book" | "chat", message?: string) => {
+      const targetPath = action
+        ? `/providers/${providerId}?action=${action}`
+        : `/providers/${providerId}`;
+      toast(message || "Please log in to continue.");
+      navigate(buildAuthRedirectUrl("/login", targetPath), {
+        state: {
+          from: targetPath,
+          message: message || "Please log in to continue.",
+        },
+      });
+    },
+    [navigate, providerId]
+  );
+
+  const handleChat = useCallback(async () => {
+    if (!provider) return;
+    if (!isAuthenticated) {
+      redirectToLogin("chat", "Please log in to message this provider.");
+      return;
+    }
+    if (user?.role !== "user") {
+      toast.error("Only customer accounts can initiate booking chats.");
+      return;
+    }
+    if (isChatLoading) return;
     setIsChatLoading(true);
     try {
       const conversation = await getOrCreateDirectConversation(provider.userId._id);
@@ -73,14 +159,120 @@ const ProviderProfileDetail: React.FC<ProviderProfileDetailProps> = ({
     } finally {
       setIsChatLoading(false);
     }
+  }, [provider, isAuthenticated, user?.role, isChatLoading, getOrCreateDirectConversation, navigate, redirectToLogin]);
+
+  const handleBookClick = useCallback(() => {
+    if (!provider) return;
+    if (!isAuthenticated) {
+      redirectToLogin("book", "Please log in to book this service.");
+      return;
+    }
+    if (user?.role !== "user") {
+      toast.error("Please sign in with a customer account to book services.");
+      return;
+    }
+    if (onBook) {
+      onBook();
+    } else {
+      setIsBookingModalOpen(true);
+    }
+  }, [provider, isAuthenticated, user?.role, onBook, redirectToLogin]);
+
+  const handleReportClick = () => {
+    if (!isAuthenticated) {
+      redirectToLogin(undefined, "Please log in to report a provider.");
+      return;
+    }
+    setIsReportModalOpen(true);
   };
 
+  // Resume intended action after returning from Login / Register
+  useEffect(() => {
+    if (!provider || !isAuthenticated || user?.role !== "user") return;
+    const pendingAction = searchParams.get("action");
+    if (!pendingAction) return;
+
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete("action");
+    setSearchParams(nextParams, { replace: true });
+
+    if (pendingAction === "book") {
+      setIsBookingModalOpen(true);
+    } else if (pendingAction === "chat") {
+      handleChat();
+    }
+  }, [provider, isAuthenticated, user?.role, searchParams, setSearchParams, handleChat]);
+
+  const handleBack = () => {
+    if (onBack) {
+      onBack();
+      return;
+    }
+    if (routeState?.from) {
+      navigate(routeState.from);
+      return;
+    }
+    if (provider?.serviceId?._id) {
+      navigate(`/browse?category=${encodeURIComponent(provider.serviceId._id)}`);
+      return;
+    }
+    navigate("/browse");
+  };
+
+  if (providerLoading) {
+    return (
+      <div className="min-h-[60vh] flex flex-col items-center justify-center gap-4 py-20">
+        <Loader2 size={32} className="animate-spin text-blue-600" />
+        <p className="text-sm font-bold text-slate-400">Loading provider profile...</p>
+      </div>
+    );
+  }
+
+  if (providerError || !provider) {
+    return (
+      <div className="max-w-xl mx-auto px-6 py-20">
+        <div className="bg-red-50 rounded-3xl border border-red-100 p-10 text-center space-y-4">
+          <AlertCircle size={32} className="text-red-400 mx-auto" />
+          <h2 className="text-xl font-black text-slate-900">Provider Not Available</h2>
+          <p className="text-sm font-medium text-slate-500">
+            {providerError || "We could not find this provider profile."}
+          </p>
+          <div className="flex flex-wrap justify-center gap-3 pt-2">
+            <button
+              type="button"
+              onClick={loadProviderData}
+              className="bg-red-500 text-white font-black text-xs px-5 py-2.5 rounded-xl hover:bg-red-600 transition-colors"
+            >
+              Retry
+            </button>
+            <button
+              type="button"
+              onClick={handleBack}
+              className="bg-white border border-slate-200 text-slate-700 font-black text-xs px-5 py-2.5 rounded-xl hover:bg-slate-50 transition-colors"
+            >
+              Back to Browse
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const providerName = provider.userId?.name || "Service Provider";
+  const avatarUrl =
+    provider.profilePhoto ||
+    provider.userId?.profilePhoto ||
+    `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(providerName)}`;
+  const hasReviews = (provider.totalReviews ?? 0) > 0 && typeof provider.averageRating === "number" && provider.averageRating > 0;
+  const distanceText = calculateDistanceKm(userCoords, provider.location?.coordinates);
+
   return (
-    <div className="animate-in fade-in slide-in-from-bottom-4 duration-500 -m-8">
+    <div className={`animate-in fade-in slide-in-from-bottom-4 duration-500 ${embedded ? "-m-8" : ""}`}>
       {/* Header bar */}
-      <div className="bg-white border-b border-slate-100 px-8 py-5 flex items-center gap-4 sticky top-0 z-10">
+      <div className="bg-white border-b border-slate-100 px-6 sm:px-8 py-4 flex items-center gap-4 sticky top-0 z-10">
         <button
-          onClick={onBack}
+          type="button"
+          onClick={handleBack}
           className="flex items-center gap-2 text-sm font-black text-slate-500 hover:text-blue-600 transition-colors group"
         >
           <div className="w-9 h-9 rounded-xl bg-slate-50 group-hover:bg-blue-50 flex items-center justify-center transition-colors border border-slate-100">
@@ -99,14 +291,12 @@ const ProviderProfileDetail: React.FC<ProviderProfileDetailProps> = ({
             {/* Avatar */}
             <div className="relative shrink-0">
               <div className="w-28 h-28 rounded-[28px] overflow-hidden border-2 border-slate-100 shadow-md bg-slate-50">
-                <img
-                  src={provider.profilePhoto || provider.userId?.profilePhoto || `https://api.dicebear.com/7.x/initials/svg?seed=${provider.userId.name}`}
-                  alt={provider.userId.name}
-                  className="w-full h-full object-cover"
-                />
+                <img src={avatarUrl} alt={providerName} className="w-full h-full object-cover" />
               </div>
-              {/* Verified badge */}
-              <div className="absolute -bottom-2 -right-2 w-8 h-8 bg-emerald-500 rounded-xl flex items-center justify-center border-2 border-white shadow-sm">
+              <div
+                title="Approved ServiceHub Provider"
+                className="absolute -bottom-2 -right-2 w-8 h-8 bg-emerald-500 rounded-xl flex items-center justify-center border-2 border-white shadow-sm"
+              >
                 <ShieldCheck size={14} className="text-white" />
               </div>
             </div>
@@ -115,53 +305,56 @@ const ProviderProfileDetail: React.FC<ProviderProfileDetailProps> = ({
             <div className="flex-1 min-w-0 space-y-3">
               <div>
                 <h1 className="text-2xl font-black text-slate-900 tracking-tight leading-tight">
-                  {provider.userId.name}
+                  {providerName}
                 </h1>
                 <div className="flex flex-wrap items-center gap-2 mt-1.5">
                   <span className="text-blue-600 font-black text-sm">
-                    {provider.serviceId?.name || "Independent Professional"}
+                    {provider.serviceId?.name || "Service Provider"}
                   </span>
                   <span className="text-slate-300">•</span>
                   <span className="text-slate-500 text-sm font-semibold flex items-center gap-1">
                     <ShieldCheck size={13} className="text-emerald-500" />
-                    Licensed &amp; Background Checked
+                    Approved ServiceHub Provider
                   </span>
                 </div>
-                {provider.address && (
+                {(provider.address || distanceText) && (
                   <p className="text-xs text-slate-400 font-semibold mt-1 flex items-center gap-1">
                     <MapPin size={12} />
-                    {provider.address}
+                    {[provider.address, distanceText].filter(Boolean).join(" • ")}
                   </p>
                 )}
               </div>
 
               {/* Stat bar */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-4 border-t border-slate-50">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 pt-4 border-t border-slate-50">
                 <div>
                   <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Rating</p>
                   <div className="flex items-center gap-1.5">
-                    <span className="text-xl font-black text-slate-900">{provider.averageRating ? provider.averageRating.toFixed(1) : sim.rating}</span>
-                    <Star size={16} className="fill-amber-400 text-amber-400" />
+                    <span className="text-xl font-black text-slate-900">
+                      {hasReviews ? provider.averageRating!.toFixed(1) : "New"}
+                    </span>
+                    <Star
+                      size={16}
+                      className={hasReviews ? "fill-amber-400 text-amber-400" : "text-slate-300"}
+                    />
                   </div>
-                  <p className="text-[10px] text-slate-400 font-bold">({provider.totalReviews || sim.reviewCount})</p>
+                  <p className="text-[10px] text-slate-400 font-bold">
+                    {provider.totalReviews || 0} {(provider.totalReviews || 0) === 1 ? "review" : "reviews"}
+                  </p>
                 </div>
                 <div>
                   <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Hourly Rate</p>
-                  <p className="text-xl font-black text-emerald-600">₹{provider.hourlyRate || 350}</p>
-                  <p className="text-[10px] text-slate-400 font-bold">per hour</p>
+                  <p className="text-xl font-black text-emerald-600">
+                    {provider.hourlyRate ? `₹${provider.hourlyRate}` : "On request"}
+                  </p>
+                  <p className="text-[10px] text-slate-400 font-bold">
+                    {provider.hourlyRate ? "per hour" : "discuss in chat"}
+                  </p>
                 </div>
                 <div>
                   <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Service Area</p>
                   <p className="text-xl font-black text-slate-900">{provider.serviceRadius || 25}</p>
                   <p className="text-[10px] text-slate-400 font-bold">km radius</p>
-                </div>
-                <div>
-                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Availability</p>
-                  <div className="flex items-center gap-1.5 mt-0.5">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                    <span className="text-sm font-black text-emerald-600">Open Today</span>
-                  </div>
-                  <p className="text-[10px] text-slate-400 font-bold">Response &lt; 1 hr</p>
                 </div>
               </div>
 
@@ -173,121 +366,78 @@ const ProviderProfileDetail: React.FC<ProviderProfileDetailProps> = ({
                   disabled={isChatLoading}
                   className="flex-1 bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 font-black text-xs py-3.5 rounded-xl transition-all flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
                 >
-                  {isChatLoading ? (
-                    <Loader2 size={15} className="animate-spin" />
-                  ) : (
-                    <MessageCircle size={15} />
-                  )}
+                  {isChatLoading ? <Loader2 size={15} className="animate-spin" /> : <MessageCircle size={15} />}
                   {isChatLoading ? "Opening..." : "Chat"}
                 </button>
                 <button
                   type="button"
-                  onClick={onBook}
+                  onClick={handleBookClick}
                   className="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-black text-xs py-3.5 rounded-xl transition-all shadow-md shadow-blue-100 hover:scale-[1.01] flex items-center justify-center gap-2"
                 >
-                  Book Now
+                  Book Service
                 </button>
               </div>
             </div>
           </div>
         </div>
 
-        {/* ── About ── */}
+        {/* ── About & Service Category ── */}
         <div className="space-y-4">
           <h2 className="text-lg font-black text-slate-900">
-            About {provider.userId?.name?.split(" ")[0] || "Provider"}
+            About {providerName.split(" ")[0] || "Provider"}
           </h2>
           <div className="bg-white rounded-[28px] border border-slate-100 shadow-sm p-8 space-y-5">
             <p className="text-sm font-medium text-slate-600 leading-relaxed">
-              {provider.bio ||
-                `${provider.userId?.name || "This provider"} is a verified service professional specializing in ${provider.serviceId?.name || "home services"}. Committed to delivering top-quality work with a focus on efficiency, reliability, and clear communication.`}
+              {provider.bio || "This provider has not added a bio yet."}
             </p>
             {provider.serviceId?.description && (
-              <p className="text-sm font-medium text-slate-500 leading-relaxed border-t border-slate-50 pt-5">
-                {provider.serviceId.description}
-              </p>
+              <div className="border-t border-slate-50 pt-5 space-y-1">
+                <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
+                  Category: {provider.serviceId.name}
+                </p>
+                <p className="text-sm font-medium text-slate-500 leading-relaxed">
+                  {provider.serviceId.description}
+                </p>
+              </div>
             )}
-            {/* Tags */}
-            <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-50">
-              {sim.tags.map((t, i) => (
-                <span
-                  key={i}
-                  className="bg-slate-50 text-slate-600 border border-slate-100 text-xs font-black px-3 py-1.5 rounded-full"
-                >
-                  {t}
-                </span>
-              ))}
-            </div>
           </div>
         </div>
 
-        {/* ── Contact & Location ── */}
-        <div className="space-y-4">
-          <h2 className="text-lg font-black text-slate-900">Contact Information</h2>
-          <div className="bg-white rounded-[28px] border border-slate-100 shadow-sm p-6 space-y-3">
-            <div className="flex items-center gap-4 p-4 bg-slate-50/60 rounded-2xl">
-              <div className="w-9 h-9 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center shrink-0">
-                <Mail size={16} />
-              </div>
-              <div>
-                <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Email</p>
-                <p className="text-sm font-bold text-slate-700">{provider.userId.email}</p>
-              </div>
-            </div>
-            {provider.userId.phone && (
-              <div className="flex items-center gap-4 p-4 bg-slate-50/60 rounded-2xl">
-                <div className="w-9 h-9 bg-emerald-50 text-emerald-600 rounded-xl flex items-center justify-center shrink-0">
-                  <Phone size={16} />
+        {/* ── Public Service Area ── */}
+        {(provider.address || provider.serviceRadius) && (
+          <div className="space-y-4">
+            <h2 className="text-lg font-black text-slate-900">Service Area & Coverage</h2>
+            <div className="bg-white rounded-[28px] border border-slate-100 shadow-sm p-6 space-y-3">
+              {provider.address && (
+                <div className="flex items-start gap-4 p-4 bg-slate-50/60 rounded-2xl">
+                  <div className="w-9 h-9 bg-orange-50 text-orange-600 rounded-xl flex items-center justify-center shrink-0 mt-0.5">
+                    <MapPin size={16} />
+                  </div>
+                  <div>
+                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Public Location</p>
+                    <p className="text-sm font-bold text-slate-700 leading-relaxed">{provider.address}</p>
+                  </div>
                 </div>
-                <div>
-                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Phone</p>
-                  <p className="text-sm font-bold text-slate-700">{provider.userId.phone}</p>
-                </div>
-              </div>
-            )}
-            {provider.address && (
+              )}
               <div className="flex items-start gap-4 p-4 bg-slate-50/60 rounded-2xl">
-                <div className="w-9 h-9 bg-orange-50 text-orange-600 rounded-xl flex items-center justify-center shrink-0 mt-0.5">
-                  <MapPin size={16} />
+                <div className="w-9 h-9 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center shrink-0 mt-0.5">
+                  <ShieldCheck size={16} />
                 </div>
                 <div>
-                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Service Area</p>
-                  <p className="text-sm font-bold text-slate-700 leading-relaxed">{provider.address}</p>
+                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Coverage Radius</p>
+                  <p className="text-sm font-bold text-slate-700 leading-relaxed">
+                    Up to {provider.serviceRadius || 25} km around service location
+                  </p>
                 </div>
               </div>
-            )}
+            </div>
           </div>
-        </div>
-
-        {/* ── Verification Status ── */}
-        <div className="space-y-4">
-          <h2 className="text-lg font-black text-slate-900">Verification</h2>
-          <div className="bg-white rounded-[28px] border border-slate-100 shadow-sm p-6 space-y-3">
-            {[
-              { icon: ShieldCheck, color: "bg-emerald-50 text-emerald-600", label: "Identity Verified", sub: "Government-issued ID checked and approved" },
-              { icon: Award, color: "bg-blue-50 text-blue-600", label: "Professional License", sub: "Trade licenses and certifications validated" },
-              { icon: Briefcase, color: "bg-violet-50 text-violet-600", label: "Background Checked", sub: "Full background screening completed" },
-            ].map((item, i) => (
-              <div key={i} className="flex items-center gap-4 p-4 bg-slate-50/60 rounded-2xl">
-                <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${item.color}`}>
-                  <item.icon size={16} />
-                </div>
-                <div className="flex-1">
-                  <p className="text-sm font-black text-slate-800">{item.label}</p>
-                  <p className="text-xs font-semibold text-slate-400">{item.sub}</p>
-                </div>
-                <div className="w-6 h-6 rounded-full bg-emerald-100 flex items-center justify-center text-emerald-600">
-                  <Check size={12} strokeWidth={3} />
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
+        )}
 
         {/* ── Reviews ── */}
         <div className="space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="text-lg font-black text-slate-900">Reviews</h2>
+            <h2 className="text-lg font-black text-slate-900">Customer Reviews</h2>
             <span className="text-xs font-black text-slate-400 bg-slate-50 border border-slate-100 px-3 py-1.5 rounded-full">
               {provider.totalReviews || 0} total
             </span>
@@ -308,14 +458,18 @@ const ProviderProfileDetail: React.FC<ProviderProfileDetailProps> = ({
                   <div className="flex items-start justify-between">
                     <div className="flex items-center gap-3">
                       <div className="w-10 h-10 rounded-full bg-blue-600 flex items-center justify-center text-white font-black text-sm shadow-md shadow-blue-100 overflow-hidden">
-                        {rev.userId.profilePhoto ? (
+                        {rev.userId?.profilePhoto ? (
                           <img src={rev.userId.profilePhoto} alt={rev.userId.name} className="w-full h-full object-cover" />
                         ) : (
-                          rev.userId.name.split(" ").map(n => n[0]).join("").slice(0, 2)
+                          (rev.userId?.name || "U")
+                            .split(" ")
+                            .map((n) => n[0])
+                            .join("")
+                            .slice(0, 2)
                         )}
                       </div>
                       <div>
-                        <p className="text-sm font-black text-slate-900">{rev.userId.name}</p>
+                        <p className="text-sm font-black text-slate-900">{rev.userId?.name || "Customer"}</p>
                         <p className="text-[10px] font-bold text-slate-400">
                           {new Date(rev.created_at).toLocaleDateString()}
                         </p>
@@ -337,14 +491,18 @@ const ProviderProfileDetail: React.FC<ProviderProfileDetailProps> = ({
             )}
           </div>
         </div>
+
         {/* ── Report Issue ── */}
         <div className="bg-orange-50 border border-orange-100 rounded-[28px] p-6 sm:p-8 flex flex-col sm:flex-row items-center justify-between gap-4">
           <div>
             <h3 className="text-sm font-black text-slate-900">Report Provider</h3>
-            <p className="text-xs font-semibold text-slate-500">Report this provider if there is inappropriate behavior, fake profile, or fraud.</p>
+            <p className="text-xs font-semibold text-slate-500">
+              Report this provider if there is inappropriate behavior, misleading profile, or fraud.
+            </p>
           </div>
           <button
-            onClick={() => setIsReportModalOpen(true)}
+            type="button"
+            onClick={handleReportClick}
             className="w-full sm:w-auto bg-orange-100 hover:bg-orange-200 text-orange-600 font-bold text-xs px-6 py-3 rounded-xl flex items-center justify-center gap-2 transition-colors shrink-0"
           >
             <Flag size={15} /> Report Issue
@@ -352,12 +510,21 @@ const ProviderProfileDetail: React.FC<ProviderProfileDetailProps> = ({
         </div>
       </div>
 
-      <ReportModal
-        isOpen={isReportModalOpen}
-        onClose={() => setIsReportModalOpen(false)}
-        reportedId={provider.userId._id}
-        reportedName={provider.userId.name}
-      />
+      {isAuthenticated && provider && (
+        <>
+          <BookingModal
+            isOpen={isBookingModalOpen}
+            onClose={() => setIsBookingModalOpen(false)}
+            provider={provider}
+          />
+          <ReportModal
+            isOpen={isReportModalOpen}
+            onClose={() => setIsReportModalOpen(false)}
+            reportedId={provider.userId._id}
+            reportedName={providerName}
+          />
+        </>
+      )}
     </div>
   );
 };

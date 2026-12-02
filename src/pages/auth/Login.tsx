@@ -1,12 +1,13 @@
 import React, { useState } from "react";
 import { Input, Button } from "../../components/Common";
 import { useAuth } from "../../hooks/useAuth";
-import { Link } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { useGoogleLogin } from "@react-oauth/google";
 import { Mail, Lock, LogIn, Eye, EyeOff } from "lucide-react";
 import logo from "../../assets/logo.png";
 import toast from "react-hot-toast";
 import { validateEmail } from "../../utils/validation";
+import { buildAuthRedirectUrl, isSafeInternalPath } from "../../utils/authRedirect";
 
 interface FormErrors {
   email?: string;
@@ -14,6 +15,13 @@ interface FormErrors {
 }
 
 const Login: React.FC = () => {
+  const [searchParams] = useSearchParams();
+  const location = useLocation();
+  const state = location.state as { from?: string; message?: string } | null;
+  const rawRedirect = searchParams.get("redirect") || state?.from;
+  const redirectTo = isSafeInternalPath(rawRedirect) ? rawRedirect : null;
+  const promptMessage = state?.message || (redirectTo ? "Please log in to continue." : undefined);
+
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -62,26 +70,31 @@ const Login: React.FC = () => {
     if (Object.values(newErrors).some(Boolean)) {
       return;
     }
-    await login(email, password);
+    await login(email, password, redirectTo);
   };
 
   const handleGoogleLogin = useGoogleLogin({
-    onSuccess: (response) => googleLogin(response.access_token),
+    onSuccess: (response) => googleLogin(response.access_token, undefined, redirectTo),
     onError: () => toast.error("Google Login failed. Please try again."),
   });
 
   return (
     <div className="min-h-screen bg-[#F9FAFB] flex flex-col items-center justify-center p-6 font-sans">
       <div className="flex flex-col items-center mb-8 gap-3">
-        <div className="w-full h-16 flex items-center justify-center">
+        <Link to="/" className="w-full h-16 flex items-center justify-center">
           <img src={logo} alt="ServiceHub" className="h-full object-contain" />
-        </div>
+        </Link>
         <p className="text-slate-500 text-sm mt-1 font-medium italic">
           Welcome back, please login to your account.
         </p>
       </div>
 
       <div className="max-w-md w-full card-premium p-10 shadow-xl shadow-slate-200/50">
+        {promptMessage && (
+          <div className="mb-5 text-xs text-blue-700 font-bold bg-blue-50 border border-blue-100 px-4 py-3 rounded-xl">
+            {promptMessage}
+          </div>
+        )}
         <form onSubmit={handleSubmit} noValidate className="space-y-5">
           {/* Email */}
           <div>
@@ -183,7 +196,8 @@ const Login: React.FC = () => {
           <p className="text-center text-xs font-semibold text-slate-500 pt-2">
             Don't have an account?{" "}
             <Link
-              to="/register"
+              to={buildAuthRedirectUrl("/register", redirectTo)}
+              state={redirectTo ? { from: redirectTo, message: promptMessage } : undefined}
               className="text-blue-600 hover:text-blue-700 hover:underline font-bold ml-1 transition-all"
             >
               Register now
